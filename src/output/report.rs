@@ -6,7 +6,6 @@ pub struct HostResult {
     pub ip: Ipv4Addr,
     pub mac: String,
     pub vendor: String,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub open_ports: Vec<u16>,
 }
 
