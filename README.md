@@ -11,17 +11,17 @@ A Layer 2 ARP network discovery and concurrent TCP port scanner.
 
 ## Features
 
-- **Layer 2 ARP Discovery:** Bypasses host firewalls that silence ICMP ping probes by broadcasting raw ARP frames directly via `pnet` (macOS/Linux) or native Win32 `SendARP` (Windows).
-- **Zero Drivers on Windows:** Windows discovery runs as a self-contained single executable with zero external drivers (no Npcap/WinPcap required) and without requiring administrator privileges.
+- **Layer 2 ARP Discovery:** Bypasses host firewalls that silence ICMP ping probes by broadcasting raw ARP frames directly via `pnet_datalink` (macOS/Linux) or native Win32 `SendARP` (Windows).
+- **Zero Drivers on Windows:** Windows interface enumeration (`GetAdaptersAddresses`) and ARP discovery (`SendARP`) use native `iphlpapi.dll` APIs only—no Npcap/WinPcap SDK or driver required at build time or runtime, and no administrator privileges needed.
 - **Automatic Subnet & Interface Resolution:** Inactive or unconfigured flags default to deriving the local active IPv4 subnet and hardware interface automatically.
 - **Flexible Port Syntax:** Supports single ports, comma-separated lists, and continuous port ranges (e.g., `-p 22,80,443,8000-8080`) with automatic deduplication.
 - **Bounded Async TCP Probing:** Utilizes Tokio and `tokio::sync::Semaphore` to probe ports across discovered hosts with strict file-descriptor limits and configurable timeouts.
 - **Subnet Safety Guardrails & Pacing:** Safeguards against accidental network saturation on wide subnets (< `/16`) and offers microsecond frame pacing (`--arp-delay-us`).
 - **Hardware Vendor Identification:** Resolves MAC addresses to manufacturers via the IEEE OUI database (`manuf`).
 - **Flexible Output Formats:**
-  - Formatted UTF-8 ASCII tables via `comfy-table`.
-  - Structured JSON with `--json` for machine ingestion.
-  - Line-by-line IP stream with `--plain` / `-q` for Unix pipelines.
+  - Formatted UTF-8 ASCII tables via `comfy-table` (respects TTY detection and `NO_COLOR`).
+  - Structured JSON with `--json` for machine ingestion (`open_ports` is always present as an array, `[]` when empty).
+  - Line-by-line IP stream with `--plain` / `-q` for Unix pipelines (mutually exclusive with `--json`).
 - **Platform Capability Awareness:** Detects root requirements on macOS (`/dev/bpf`), supports non-root execution on Linux via `cap_net_raw`, and runs out-of-the-box on Windows.
 
 ---
@@ -151,21 +151,21 @@ Bound Interface : en0 (a4:83:e7:21:bb:12)
 Source IP       : 192.168.1.150
 Target Network  : 192.168.1.0/24
 Target Ports    : [22, 80, 443, 8080]
-Broadcasting ARP requests to 254 hosts...
+Scanning ARP for 254 hosts...
 
 Interface : en0
 Subnet    : 192.168.1.0/24
 Discovered: 3 active host(s)
 
-┌───────────────┬───────────────────┬─────────────────────────────────┬────────────┐
-│ IP Address    │ MAC Address       │ Vendor                          │ Open Ports │
-├───────────────┼───────────────────┼─────────────────────────────────┼────────────┤
-│ 192.168.1.1   │ 74:83:c2:1a:2b:3c │ Ubiquiti Networks Inc.          │ 22, 80, 443│
-├───────────────┼───────────────────┼─────────────────────────────────┼────────────┤
-│ 192.168.1.100 │ b8:27:eb:d4:5e:6f │ Raspberry Pi Foundation         │ 22         │
-├───────────────┼───────────────────┼─────────────────────────────────┼────────────┤
-│ 192.168.1.120 │ 00:11:32:98:76:54 │ Synology Incorporated           │ 80, 5000   │
-└───────────────┴───────────────────┴─────────────────────────────────┴────────────┘
+┌───────────────┬───────────────────┬───────────────────────────────────────┬────────────┐
+│ IP Address    │ MAC Address       │ Vendor                                │ Open Ports │
+├───────────────┼───────────────────┼───────────────────────────────────────┼────────────┤
+│ 192.168.1.1   │ 74:83:c2:1a:2b:3c │ Ubiquiti (Ubiquiti Networks Inc.)     │ 22, 80, 443│
+├───────────────┼───────────────────┼───────────────────────────────────────┼────────────┤
+│ 192.168.1.100 │ b8:27:eb:d4:5e:6f │ Raspberr (Raspberry Pi Foundation)    │ 22         │
+├───────────────┼───────────────────┼───────────────────────────────────────┼────────────┤
+│ 192.168.1.120 │ 00:11:32:98:76:54 │ Synology (Synology Incorporated)      │ 80, 5000   │
+└───────────────┴───────────────────┴───────────────────────────────────────┴────────────┘
 ```
 
 ### Structured JSON Output
@@ -178,7 +178,7 @@ Discovered: 3 active host(s)
     {
       "ip": "192.168.1.1",
       "mac": "74:83:c2:1a:2b:3c",
-      "vendor": "Ubiquiti Networks Inc.",
+      "vendor": "Ubiquiti (Ubiquiti Networks Inc.)",
       "open_ports": [22, 80, 443]
     }
   ]
@@ -200,7 +200,7 @@ Network & Discovery:
   -t, --target <CIDR>       The target CIDR block to scan (e.g. 192.168.1.0/24)
   -i, --interface <IFACE>   The network interface to bind to (e.g. en0, eth0)
       --list-interfaces     List all available network interfaces and exit
-  -w, --timeout <SECS>      Timeout in seconds to wait for replies [default: 2]
+  -w, --timeout <SECS>      Timeout in seconds to wait for ARP replies after broadcasting [default: 2]
       --arp-delay-us <US>   Delay in microseconds between ARP packets [default: 0]
       --allow-large-subnet  Allow scanning subnets larger than /16
 
