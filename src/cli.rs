@@ -1,11 +1,21 @@
 use clap::Parser;
 use ipnet::IpNet;
-use std::collections::BTreeSet;
 use std::ops::Deref;
 use std::str::FromStr;
+use std::sync::OnceLock;
 
-#[cfg_attr(not(test), allow(dead_code))]
 pub const DEFAULT_PORTS: &[u16] = &[21, 22, 23, 80, 443, 445, 3389];
+
+fn default_ports_str() -> &'static str {
+    static DEFAULT_STR: OnceLock<String> = OnceLock::new();
+    DEFAULT_STR.get_or_init(|| {
+        DEFAULT_PORTS
+            .iter()
+            .map(u16::to_string)
+            .collect::<Vec<_>>()
+            .join(",")
+    })
+}
 
 /// Parse comma-delimited ports and ranges (e.g., "22,80,443,8000-8080")
 pub fn parse_ports(input: &str) -> Result<Vec<u16>, String> {
@@ -13,15 +23,20 @@ pub fn parse_ports(input: &str) -> Result<Vec<u16>, String> {
         return Err("Port specification cannot be empty".to_string());
     }
 
-    let mut ports = BTreeSet::new();
+    let mut ports = Vec::new();
 
-    for token in input.split(',') {
-        let token = token.trim();
+    for raw_token in input.split(',') {
+        let token = raw_token.trim();
         if token.is_empty() {
-            continue;
+            return Err("Empty port entry in port specification".to_string());
         }
 
         if let Some((start_str, end_str)) = token.split_once('-') {
+            if end_str.contains('-') {
+                return Err(format!(
+                    "Invalid port range '{token}': expected 'start-end'"
+                ));
+            }
             let start = start_str
                 .trim()
                 .parse::<u16>()
@@ -40,9 +55,7 @@ pub fn parse_ports(input: &str) -> Result<Vec<u16>, String> {
                 ));
             }
 
-            for p in start..=end {
-                ports.insert(p);
-            }
+            ports.extend(start..=end);
         } else {
             let port = token
                 .parse::<u16>()
@@ -50,15 +63,14 @@ pub fn parse_ports(input: &str) -> Result<Vec<u16>, String> {
             if port == 0 {
                 return Err("Port 0 is not a valid port number".to_string());
             }
-            ports.insert(port);
+            ports.push(port);
         }
     }
 
-    if ports.is_empty() {
-        return Err("No valid ports specified".to_string());
-    }
+    ports.sort_unstable();
+    ports.dedup();
 
-    Ok(ports.into_iter().collect())
+    Ok(ports)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -78,6 +90,16 @@ impl FromStr for PortList {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         parse_ports(s).map(PortList)
     }
+}
+
+fn parse_positive_usize(s: &str) -> Result<usize, String> {
+    let val = s
+        .parse::<usize>()
+        .map_err(|_| format!("Invalid integer: '{s}'"))?;
+    if val == 0 {
+        return Err("Concurrency must be at least 1".to_string());
+    }
+    Ok(val)
 }
 
 #[derive(Parser, Debug, Clone)]
@@ -118,11 +140,12 @@ pub struct Cli {
     #[arg(long, help_heading = "Network & Discovery")]
     pub list_interfaces: bool,
 
-    /// Timeout in seconds to wait for ARP and port scan replies
+    /// Timeout in seconds to wait for ARP replies after broadcasting
     #[arg(
         short = 'w',
         long,
         default_value = "2",
+        value_parser = clap::value_parser!(u64).range(1..),
         value_name = "SECS",
         help_heading = "Network & Discovery"
     )]
@@ -145,7 +168,7 @@ pub struct Cli {
     #[arg(
         short,
         long,
-        default_value = "21,22,23,80,443,445,3389",
+        default_value = default_ports_str(),
         value_name = "PORTS",
         help_heading = "Port Scanning"
     )]
@@ -160,6 +183,7 @@ pub struct Cli {
         short = 'c',
         long,
         default_value = "100",
+        value_parser = parse_positive_usize,
         value_name = "NUM",
         help_heading = "Port Scanning"
     )]
@@ -175,7 +199,7 @@ pub struct Cli {
     pub port_timeout_ms: u64,
 
     /// Output results in JSON format
-    #[arg(long, help_heading = "Output Formatting")]
+    #[arg(long, conflicts_with = "plain", help_heading = "Output Formatting")]
     pub json: bool,
 
     /// Output only discovered host IP addresses (one per line), ideal for piping
@@ -183,6 +207,7 @@ pub struct Cli {
         short = 'q',
         long,
         aliases = ["quiet"],
+        conflicts_with = "json",
         help_heading = "Output Formatting"
     )]
     pub plain: bool,
@@ -218,15 +243,20 @@ mod tests {
     #[test]
     fn test_parse_ports_errors() {
         assert!(parse_ports("").is_err());
+        assert!(parse_ports("   ").is_err());
         assert!(parse_ports("abc").is_err());
         assert!(parse_ports("0").is_err());
         assert!(parse_ports("8000-7000").is_err());
         assert!(parse_ports("0-80").is_err());
+        assert!(parse_ports("80,,443").is_err());
+        assert!(parse_ports(",80").is_err());
+        assert!(parse_ports("80,").is_err());
+        assert!(parse_ports("80-90-100").is_err());
     }
 
     #[test]
     fn test_cli_default_parsing() {
-        let args = Cli::parse_from(["rscan"]);
+        let args = Cli::try_parse_from(["rscan"]).unwrap();
         assert_eq!(args.timeout, 2);
         assert_eq!(args.port_timeout_ms, 300);
         assert_eq!(args.concurrency, 100);
@@ -243,7 +273,7 @@ mod tests {
 
     #[test]
     fn test_cli_custom_ports_and_flags() {
-        let args = Cli::parse_from([
+        let args = Cli::try_parse_from([
             "rscan",
             "-p",
             "80,443,8000-8002",
@@ -256,10 +286,10 @@ mod tests {
             "--allow-large-subnet",
             "--no-ports",
             "--json",
-            "-q",
             "-w",
             "5",
-        ]);
+        ])
+        .unwrap();
         assert_eq!(&args.ports[..], &[80, 443, 8000, 8001, 8002]);
         assert_eq!(args.port_timeout_ms, 150);
         assert_eq!(args.concurrency, 50);
@@ -267,7 +297,15 @@ mod tests {
         assert!(args.allow_large_subnet);
         assert!(args.no_ports);
         assert!(args.json);
-        assert!(args.plain);
+        assert!(!args.plain);
         assert_eq!(args.timeout, 5);
+    }
+
+    #[test]
+    fn test_cli_rejects_invalid_values_and_conflicts() {
+        assert!(Cli::try_parse_from(["rscan", "-c", "0"]).is_err());
+        assert!(Cli::try_parse_from(["rscan", "-w", "0"]).is_err());
+        assert!(Cli::try_parse_from(["rscan", "--json", "--plain"]).is_err());
+        assert!(Cli::try_parse_from(["rscan", "--json", "-q"]).is_err());
     }
 }
