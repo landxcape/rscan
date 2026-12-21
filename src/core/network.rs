@@ -16,10 +16,12 @@ impl MacAddr {
         Self([a, b, c, d, e, f])
     }
 
+    #[cfg(any(not(target_os = "windows"), test))]
     pub const fn zero() -> Self {
         Self([0; 6])
     }
 
+    #[cfg(any(not(target_os = "windows"), test))]
     pub const fn broadcast() -> Self {
         Self([0xff; 6])
     }

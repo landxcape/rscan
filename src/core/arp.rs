@@ -18,16 +18,25 @@ use std::time::Duration;
 #[cfg(not(target_os = "windows"))]
 use tokio::task::JoinHandle;
 
+#[cfg(any(not(target_os = "windows"), test))]
 pub const ARP_FRAME_LEN: usize = 42;
+#[cfg(any(not(target_os = "windows"), test))]
 const ETHERTYPE_ARP: [u8; 2] = [0x08, 0x06];
+#[cfg(any(not(target_os = "windows"), test))]
 const ARP_HTYPE_ETHERNET: [u8; 2] = [0x00, 0x01];
+#[cfg(any(not(target_os = "windows"), test))]
 const ARP_PTYPE_IPV4: [u8; 2] = [0x08, 0x00];
+#[cfg(any(not(target_os = "windows"), test))]
 const ARP_HLEN_ETHERNET: u8 = 6;
+#[cfg(any(not(target_os = "windows"), test))]
 const ARP_PLEN_IPV4: u8 = 4;
+#[cfg(any(not(target_os = "windows"), test))]
 const ARP_OP_REQUEST: [u8; 2] = [0x00, 0x01];
+#[cfg(any(not(target_os = "windows"), test))]
 const ARP_OP_REPLY: [u8; 2] = [0x00, 0x02];
 
 /// Build a 42-byte Ethernet + IPv4 ARP request frame without allocating or panicking
+#[cfg(any(not(target_os = "windows"), test))]
 pub fn build_arp_request(
     buffer: &mut [u8; ARP_FRAME_LEN],
     source_mac: MacAddr,
@@ -49,6 +58,7 @@ pub fn build_arp_request(
 }
 
 /// Parse an Ethernet + IPv4 ARP reply frame, validating header types and address lengths
+#[cfg(any(not(target_os = "windows"), test))]
 pub fn parse_arp_reply(frame: &[u8]) -> Option<(Ipv4Addr, MacAddr)> {
     if frame.len() < ARP_FRAME_LEN {
         return None;
