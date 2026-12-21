@@ -85,7 +85,7 @@ pub fn list_interfaces() -> Vec<NetworkInterfaceInfo> {
 
 #[cfg(target_os = "windows")]
 fn windows_list_interfaces() -> Vec<NetworkInterfaceInfo> {
-    use std::ffi::{CStr, c_void};
+    use std::ffi::{CStr, c_char, c_void};
     use std::net::Ipv6Addr;
     use std::ptr;
 
@@ -104,6 +104,7 @@ fn windows_list_interfaces() -> Vec<NetworkInterfaceInfo> {
         i_sockaddr_length: i32,
     }
 
+    #[allow(dead_code)]
     #[repr(C)]
     struct IpAdapterUnicastAddress {
         length: u32,
@@ -120,12 +121,13 @@ fn windows_list_interfaces() -> Vec<NetworkInterfaceInfo> {
     }
 
     // Prefix of Windows IP_ADAPTER_ADDRESSES_LH; only fields up to oper_status are read.
+    #[allow(dead_code)]
     #[repr(C)]
     struct IpAdapterAddresses {
         length: u32,
         if_index: u32,
         next: *mut IpAdapterAddresses,
-        adapter_name: *const i8,
+        adapter_name: *const c_char,
         first_unicast_address: *mut IpAdapterUnicastAddress,
         first_anycast_address: *mut c_void,
         first_multicast_address: *mut c_void,
@@ -169,6 +171,7 @@ fn windows_list_interfaces() -> Vec<NetworkInterfaceInfo> {
 
     let mut size: u32 = 15 * 1024;
     let mut buffer: Vec<u64> = Vec::new();
+    let mut ok = false;
 
     for _ in 0..3 {
         buffer.resize(size.div_ceil(8) as usize, 0);
@@ -182,11 +185,16 @@ fn windows_list_interfaces() -> Vec<NetworkInterfaceInfo> {
             )
         };
         if ret == ERROR_SUCCESS {
+            ok = true;
             break;
         }
         if ret != ERROR_BUFFER_OVERFLOW {
             return Vec::new();
         }
+    }
+
+    if !ok {
+        return Vec::new();
     }
 
     let mut results = Vec::new();

@@ -8,10 +8,9 @@ use crate::output::format::{
     print_interfaces_table, print_json_report, print_plain_report, print_table_report,
 };
 use crate::output::{HostResult, ScanReport};
-use anyhow::{Context, Result};
+use anyhow::Result;
 use std::collections::HashMap;
 use std::net::Ipv4Addr;
-use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{Semaphore, mpsc};
@@ -21,6 +20,10 @@ use tokio::task::JoinSet;
 use crate::core::arp::{broadcast_arp_requests, spawn_arp_listener};
 #[cfg(not(target_os = "windows"))]
 use crate::core::network::create_datalink_channel;
+#[cfg(not(target_os = "windows"))]
+use anyhow::Context;
+#[cfg(not(target_os = "windows"))]
+use std::pin::Pin;
 #[cfg(not(target_os = "windows"))]
 use std::sync::atomic::{AtomicBool, Ordering};
 

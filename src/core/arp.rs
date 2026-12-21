@@ -150,7 +150,7 @@ fn send_arp_probe(ip: Ipv4Addr) -> Option<MacAddr> {
     let mut mac_buf = [0u8; 6];
     let mut mac_len = 6u32;
 
-    let res = unsafe { SendARP(dest_ip, 0, mac_buf.as_mut_ptr(), &mut mac_len as *mut u32) };
+    let res = unsafe { SendARP(dest_ip, 0, mac_buf.as_mut_ptr(), &mut mac_len) };
 
     if res == 0 && mac_len == 6 {
         Some(MacAddr::new(
